@@ -2,6 +2,8 @@
 
 Minimal service that generates a service overview homepage from Certificate Transparency (CT) logs.
 
+> **Experimental branch:** a port of the Go backend on `main` to Rust, with no crates: only the standard library, compiled with plain `rustc`, no Cargo. The standard library has no TLS, so the HTTPS requests go through the `curl` binary. For self-hosting use `main`. How the implementations compare is measured on the [`benchmark`](https://github.com/dkarv/service-atlas/tree/benchmark) branch.
+
 ![Screenshot of the service overview](.github/assets/screenshot.png)
 
 ## Philosophy
@@ -11,17 +13,19 @@ With AI-assisted programming it has become easy to build large, complicated syst
 <!-- loc:start -->
 | File | Lines | Description |
 | --- | ---: | --- |
-| **Backend** | **150** | |
-| `backend/main.go` | 147 | crt.sh lookup, service checks, cache, API |
-| `backend/go.mod` | 3 | Go module definition |
+| **Backend** | **349** | |
+| `backend/json.rs` | 112 | JSON parser and string encoder |
+| `backend/main.rs` | 110 | crt.sh lookup, service checks, cache |
+| `backend/http.rs` | 66 | HTTPS requests through curl, HTTP server, static files |
+| `backend/html.rs` | 61 | Favicon and manifest links, URL resolution |
 | **Frontend** | **291** | |
 | `frontend/blades.min.css` | 144 | Vendored Blades CSS (Pico fork) |
 | `frontend/main.js` | 73 | Loads, sorts and renders the services |
 | `frontend/style.css` | 42 | Custom styles on top of Blades |
 | `frontend/index.html` | 32 | Page skeleton and card template |
-| **Dockerfile** | **13** | |
-| `Dockerfile` | 13 | Distroless container image |
-| **Total** | **454** | |
+| **Dockerfile** | **17** | |
+| `Dockerfile` | 17 | Alpine container image with curl |
+| **Total** | **657** | |
 <!-- loc:end -->
 
 
@@ -41,20 +45,28 @@ No configuration files, no environment variables. Just run and access via your d
 ### Build & run locally
 
 ```bash
-# The frontend is embedded into the binary, so copy it next to main.go first (git-ignored)
-rm -rf backend/frontend && cp -r frontend backend/
-cd backend && go run .
+rustc --edition 2024 -O -o service-atlas backend/main.rs && ./service-atlas
 ```
+
+Needs Rust 1.85 or newer and `curl` on the `PATH`. The frontend is embedded into the binary, the cache is kept in `cache/` in the working directory.
 
 Open `http://localhost:8080` in your browser.
 
 ### Docker
 
 ```bash
-docker run --rm -p 8080:8080 -v service-atlas-cache:/app/cache ghcr.io/dkarv/service-atlas
+docker build -t service-atlas .
+docker run --rm -p 8080:8080 -v service-atlas-cache:/app/cache service-atlas
 ```
 
-Images are published to GHCR on every push to `main` (`:latest`) and for `v*` tags (`:1.2.3`, `:1.2`). To build locally instead: `docker build -t service-atlas .`
+The image is `alpine` with `curl` and `tini`, running as the unprivileged user `nobody`. `tini` is there because the standard library can't handle signals, so the binary as PID 1 would ignore SIGTERM. The published `ghcr.io/dkarv/service-atlas` images are built from `main`.
+
+## Differences from the Go version
+
+- An empty list is `[]` instead of `null`, and the API sends `application/json` instead of `text/plain`.
+- Error messages are curl's and timestamps have second precision.
+- Every request starts a `curl` process, and at most 64 sites are probed at once.
+- HTML entities in links are only decoded for `&amp;`, `&lt;`, `&gt;`, `&quot;` and `&#39;`.
 
 
 ## Experiments

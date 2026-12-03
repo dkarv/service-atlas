@@ -20,13 +20,15 @@ jobs:
           import re, subprocess, sys
 
           desc = {
-              "backend/main.go": "crt.sh lookup, service checks, cache, API",
-              "backend/go.mod": "Go module definition",
+              "backend/main.rs": "crt.sh lookup, service checks, cache",
+              "backend/json.rs": "JSON parser and string encoder",
+              "backend/html.rs": "Favicon and manifest links, URL resolution",
+              "backend/http.rs": "HTTPS requests through curl, HTTP server, static files",
               "frontend/main.js": "Loads, sorts and renders the services",
               "frontend/index.html": "Page skeleton and card template",
               "frontend/style.css": "Custom styles on top of Blades",
               "frontend/blades.min.css": "Vendored Blades CSS (Pico fork)",
-              "Dockerfile": "Distroless container image",
+              "Dockerfile": "Alpine container image with curl",
           }
           categories = {"Backend": "backend/", "Frontend": "frontend/", "Dockerfile": "Dockerfile"}
           # Hidden files and folders like .github don't count.
