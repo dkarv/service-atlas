@@ -1,9 +1,9 @@
 [
  {
   "name": "experiments/kotlin-graalvm",
-  "commit": "ebe3c84",
-  "date": "2026-11-04",
-  "machine": "Ubuntu 26.04.1 LTS, kernel 7.0.0-1019-azure, 4 CPUs, 15.6 GB RAM, Docker 29.4.2",
+  "commit": "af5f714",
+  "date": "2026-12-29",
+  "machine": "Ubuntu 26.04.1 LTS, kernel 7.0.0-1024-azure, 4 CPUs, 15.6 GB RAM, Docker 29.4.2",
   "counts": {
    "runs": 5,
    "startupRuns": 30
@@ -407,25 +407,25 @@
     "chars": 9365
    },
    "size": {
-    "gzipped": 11258940
+    "gzipped": 11276281
    },
    "startup": {
-    "fromStart": 63.06289665625
+    "fromStart": 90.7748526015625
    },
    "load": {
-    "idle": 34.12109375,
-    "peak": 79.4296875,
-    "staticRps": 33288.88,
-    "apiRps": 4996.6
+    "idle": 34.0625,
+    "peak": 80.65234375,
+    "staticRps": 19107.41,
+    "apiRps": 2513.23
    },
    "build": {
-    "ms": 87473.77093099995,
+    "ms": 131909.785667,
     "all": [
-     89115.25770199997,
-     89498.953095,
-     87473.77093099995,
-     86228.94253499992,
-     86528.11163499998
+     130690.016129,
+     132851.39430699998,
+     131909.785667,
+     133491.7231340001,
+     131552.05266400008
     ]
    }
   }
