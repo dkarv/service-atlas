@@ -18,8 +18,8 @@ const COLUMNS = [
   ['Lines', 'loc', r => r.lines, thousands],
   ['Chars', 'loc', r => r.chars, thousands],
 ];
-export const LEGEND = 'Image: gzipped. Build: uncached. Startup: process start to first 200. RAM: RSS when idle, peak ' +
-  '`VmHWM`. Static and API: throughput on a static file with 64 connections, on the cached API with 1. ' +
+export const LEGEND = 'Image: gzipped. Build: uncached. Startup: process start to first 200. RAM: all processes of the ' +
+  'service, when idle and at the peak. Static and API: throughput on a static file with 64 connections, on the cached API with 1. ' +
   'Lines and Chars: lines and non-whitespace characters of the code in `backend/` and the `Dockerfile`.';
 
 export const short = name => name.replace(/^experiments\//, '');

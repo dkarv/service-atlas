@@ -63,17 +63,15 @@ export function appArgs(impl, network) {
 export async function startApp(impl) {
   rm(APP, PROBE);
   docker(...appArgs(impl, NET));
-  // The probe shares the PID namespace of the app, so it can read /proc/1 even if the image has no shell.
-  docker('run', '-d', '--name', PROBE, '--pid', `container:${APP}`, '--entrypoint', 'sleep', SELF, 'infinity');
+  // The probe shares the PID namespace of the app, so it can read its /proc even if the image has no shell.
+  // Reading smaps_rollup of processes of another user needs SYS_PTRACE.
+  docker('run', '-d', '--name', PROBE, '--pid', `container:${APP}`, '--cap-add', 'SYS_PTRACE',
+    '--entrypoint', 'node', SELF, '/bench/memory.mjs');
   await waitFor(`http://${APP}:8080/`);
 }
 
-// Memory of the app in MB, e.g. VmRSS and VmHWM (peak RSS).
-export function memory() {
-  const status = docker('exec', PROBE, 'cat', '/proc/1/status');
-  return Object.fromEntries(status.split('\n').filter(l => /^(Vm|Rss)/.test(l))
-    .map(l => l.split(/:\s+/)).map(([key, value]) => [key, parseInt(value, 10) / 1024]));
-}
+// Memory of all processes of the app in MB, now and at its peak: { idle, peak }, see memory.mjs.
+export const memory = () => JSON.parse(docker('exec', PROBE, 'cat', '/dev/shm/memory.json'));
 
 // Size of the image filesystem in bytes, gzipped: about the download size.
 export async function imageSize(tag) {

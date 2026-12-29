@@ -89,14 +89,14 @@ export async function load(impls, { runs }) {
       await startApp(impl);
       const base = `http://${APP}:8080`;
       await sleep(3000);
-      const idle = memory().VmRSS;
+      const { idle } = memory();
       for (let n = 0; n < 5; n++) {
         const res = await get(`${base}/api/subdomains?domain=bench.test&refresh=1`, 300000);
         if (res?.status !== 200) throw new Error(`${impl.name}: refresh failed with ${res?.status}`);
       }
       const statics = warmWrk(['-t4', '-c64'], `${base}/blades.min.css`);
       const api = warmWrk(['-t1', '-c1'], `${base}/api/subdomains?domain=bench.test`);
-      samples[impl.name].push({ idle, peak: memory().VmHWM, staticRps: statics.rps, apiRps: api.rps });
+      samples[impl.name].push({ idle, peak: memory().peak, staticRps: statics.rps, apiRps: api.rps });
       rm(APP, PROBE);
     }
   }

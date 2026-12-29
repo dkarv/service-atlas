@@ -11,7 +11,7 @@ Latest results: [RESULTS.md](RESULTS.md).
 | Image size | `docker export` of the image, gzipped: about the download size. |
 | Build time | `docker build --no-cache` with the base images already pulled, dependencies are downloaded every time. |
 | Startup | From the start of the process (`.State.StartedAt`) until the first 200 on `/`. |
-| RAM | From `/proc/1/status` of the service: `VmRSS` 3 s after the start and `VmHWM` (peak) after 5 full refreshes and the throughput tests. |
+| RAM | All processes of the service: 3 s after the start, and the peak during 5 full refreshes and the throughput tests. A single process counts with `VmRSS` and `VmHWM`, several with the sum of their `Pss`, sampled every 20 ms. |
 | Throughput | `wrk` for 15 s on a static file (64 connections) and on the cached API (1 connection), each after a discarded 5 s warm-up. |
 | Code | Lines and non-whitespace characters of the `Dockerfile` and the files in `backend/`, except docs and hidden files. |
 | API output | Each implementation's `/api/subdomains` is compared field by field with `bench/expected.json`. Any difference that the branch doesn't list as intended, or a wrong status or content type, fails the run right after the `diff` phase. |
@@ -91,6 +91,7 @@ Settings such as heap limits belong in the image of the branch. To compare setti
 | `Dockerfile` | Tools image: Node.js, Docker CLI, git, OpenSSL, wrk |
 | `bench/main.mjs` | Options, branch selection, phases |
 | `bench/docker.mjs` | Docker and git helpers, setup of network, CA and mock |
+| `bench/memory.mjs` | Samples the memory of the service in the probe container |
 | `bench/measure.mjs` | Size, build, startup, RAM and throughput |
 | `bench/checks.mjs` | HTTP contract, API output and lines of code |
 | `bench/report.mjs` | Table of the results and Markdown report |
