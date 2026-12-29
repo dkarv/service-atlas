@@ -54,7 +54,7 @@ const manifest = host => JSON.stringify({
 });
 
 const server = https.createServer({
-  key: fs.readFileSync('/certs/key.pem'), cert: fs.readFileSync('/certs/ca.pem'),
+  key: fs.readFileSync('/certs/key.pem'), cert: fs.readFileSync('/certs/cert.pem'),
 }, (req, res) => {
   const host = (req.headers.host || '').split(':')[0], { pathname } = new URL(req.url, 'https://x');
   const send = (status, type, body) => res.writeHead(status, { 'content-type': type }).end(body);

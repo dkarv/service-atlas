@@ -95,9 +95,12 @@ export function setup(impls) {
   teardown();
   docker('network', 'create', NET);
   docker('network', 'connect', NET, SELF);
-  run('sh', ['-c', `cd /certs && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7 \
-    -keyout key.pem -out ca.pem -subj /CN=bench.test -addext subjectAltName=DNS:crt.sh,DNS:*.bench.test \
-    -addext basicConstraints=critical,CA:TRUE 2>/dev/null && chmod 644 key.pem ca.pem`]);
+  // A CA and a certificate signed by it: strict clients like Blood refuse a CA certificate as the one of a site.
+  const req = 'openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7';
+  run('sh', ['-c', `cd /certs && ${req} -keyout ca-key.pem -out ca.pem -subj "/CN=bench.test CA" \
+    -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign && ${req} -CA ca.pem -CAkey ca-key.pem \
+    -keyout key.pem -out cert.pem -subj /CN=bench.test -addext subjectAltName=DNS:crt.sh,DNS:*.bench.test \
+    -addext basicConstraints=critical,CA:FALSE && chmod 644 key.pem cert.pem ca.pem`]);
   const aliases = ['crt.sh', ...Array.from({ length: SITES }, (_, i) => `s${i}.bench.test`)];
   docker('run', '-d', '--name', MOCK, '--network', NET, ...aliases.flatMap(a => ['--network-alias', a]),
     '-v', `${CERTS}:/certs:ro`, '--entrypoint', 'node', SELF, '/bench/mock.mjs');
