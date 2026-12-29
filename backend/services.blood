@@ -1,0 +1,120 @@
+/// Finds the services of a domain in the CT logs, probes them and caches the result.
+namespace atlas
+
+priv const HOUR_NS: i64 = 3_600_000_000_000
+priv const LIST_TTL_NS: i64 = 24 * HOUR_NS // subdomain list from crt.sh
+priv const CHECK_TTL_NS: i64 = HOUR_NS // probe results
+priv const NEVER: str = "1970-01-01T00:00:00Z"
+
+@derive(std.Json)
+pub struct Service {
+    host: str
+    issued: str // date of the latest certificate
+    status: u16 = 0
+    @std.Json(omit_empty) error: str = ""
+    @std.Json(omit_empty) name: str = ""
+    @std.Json(omit_empty) description: str = ""
+    @std.Json(omit_empty) favicon: str = ""
+}
+
+@derive(std.Json)
+pub struct CacheEntry {
+    fetched_at: str = NEVER
+    checked_at: str = NEVER
+    subdomains: Vec<Service> = []
+}
+
+@derive(std.Json)
+priv struct Certificate { name_value: str, not_before: str }
+
+@derive(std.Json)
+priv struct Manifest { name: Option<str> = .None, description: Option<str> = .None }
+
+/// Lists the subdomains in the CT logs with the date of their latest certificate.
+priv fn fetch_subdomains(domain: str) -> Option<Vec<Service>> needs { http.Client } {
+    let query = ""
+    std.url.encode_form(mut query, "%.$domain")
+    let answers = fetch_all(["https://crt.sh/?output=json&q=$query"], 20_000, 268_435_456)
+    let .Ok(response) = answers[0] else { return .None }
+    let certificates = (try response.json<Vec<Certificate>>()).ok()?
+    let latest: Map<str, str> = Map.new()
+    for c in certificates {
+        for name in std.text.split_whitespace(std.text.lower(c.name_value)) {
+            // ISO timestamps compare as strings.
+            if name.ends_with(".$domain") && !name.starts_with("*") && c.not_before > (latest.lookup(name) ?? "") {
+                latest.insert(name.clone(), c.not_before.clone())
+            }
+        }
+    }
+    let services: Vec<Service> = []
+    latest.for_each() { host, issued => services.push(Service { host: host.clone(), issued: issued.clone() }) }
+    .Some(services)
+}
+
+/// The URL in the first link tag that `tag` matches.
+priv fn find_link(tag: str, page: str, base: str) -> Option<str> {
+    let options = regex.CompileOptions { budget: .Runtime }
+    let link = (try regex.Matcher.compile(tag, options)).ok()?.captures(page)?.get(0)?
+    let element = page[link.lo..link.hi]
+    let href = (try regex.Matcher.compile("(?is)href=[\"']([^\"']+)[\"']", options)).ok()?.captures(element)?.get(1)?
+    resolve(base, html.decode_entities(element[href.lo..href.hi].clone()))
+}
+
+/// Requests https://host for all services and extracts their favicon and web app manifest name and description.
+priv fn probe_all(services: Vec<Service>) -> Vec<Service> needs { http.Client } {
+    let pages = fetch_all(["https://${s.host}" for s in services], 5000, 8_388_608)
+    let out: Vec<Service> = []
+    let manifests: Vec<str> = []
+    let owners: Vec<u64> = [] // index of the service of each manifest
+    for i in 0..services.len() {
+        let s = Service { host: services[i].host.clone(), issued: services[i].issued.clone() }
+        match pages[i] {
+            .Err(e) => s.error = e.clone(),
+            .Ok(response) => {
+                s.status = response.status
+                // Links are resolved against the final URL, since the request may have been redirected.
+                let page = std.text.from_utf8_lossy(response.body)
+                s.favicon = find_link("(?is)<link[^>]+rel=[\"'][^\"']*icon[^\"']*[\"'][^>]*>", page, response.url) ?? ""
+                if find_link("(?is)<link[^>]+rel=[\"']?manifest[\"']?[^>]*>", page, response.url) is .Some(url) {
+                    manifests.push(url)
+                    owners.push(i)
+                }
+            },
+        }
+        out.push(s)
+    }
+    let answers = fetch_all(manifests, 5000, 8_388_608)
+    for k in 0..answers.len() {
+        let .Ok(response) = answers[k] else { continue }
+        let .Ok(manifest) = try response.json<Manifest>() else { continue }
+        out[owners[k]].name = manifest.name ?? ""
+        out[owners[k]].description = manifest.description ?? ""
+    }
+    out
+}
+
+priv fn outdated(time: str, ttl_ns: i64) -> bool needs { std.sys.Clock } {
+    let .Ok(t) = try std.time.parse_rfc3339(time) else { return true }
+    std.sys.Clock.wall().ns - t.ns > ttl_ns
+}
+
+/// Returns the probed subdomains of domain, refreshing outdated parts of the cache.
+pub fn get_services(domain: str, refresh: bool) -> CacheEntry needs { http.Client, std.sys.Fs, std.sys.Clock } {
+    // Only the last path segment, to keep the domain from escaping the cache directory.
+    let parts = domain.split("/")
+    let file = "cache/${parts[parts.len() - 1]}.json"
+    let e = try { std.json.decode<CacheEntry>(std.sys.Fs.read_text(file)?)? } catch { _ => CacheEntry {} }
+    if refresh || outdated(e.fetched_at, LIST_TTL_NS) {
+        // On errors keep the cached list, crt.sh is flaky.
+        if fetch_subdomains(domain) is .Some(services) {
+            e = CacheEntry { fetched_at: std.time.format_rfc3339(std.sys.Clock.wall()), subdomains: services }
+        }
+    }
+    if refresh || outdated(e.checked_at, CHECK_TTL_NS) {
+        e.subdomains = probe_all(e.subdomains)
+        e.checked_at = std.time.format_rfc3339(std.sys.Clock.wall())
+        let _ = try std.sys.Fs.make_dir_all("cache")
+        let _ = try std.sys.write_text(file, std.json.encode(e))
+    }
+    e
+}

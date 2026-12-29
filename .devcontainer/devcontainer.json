@@ -1,26 +1,16 @@
 {
   "name": "service-atlas",
-  "image": "mcr.microsoft.com/devcontainers/go:1.22",
-  "forwardPorts": [8080],
-  "customizations": {
-    "vscode": {
-      "extensions": [
-        "golang.go"
-      ],
-      "settings": {
-        "go.toolsManagement.autoUpdate": true,
-        "go.useLanguageServer": true,
-        "go.lintTool": "golangci-lint"
-      }
-    }
-  },
+  "image": "mcr.microsoft.com/devcontainers/base:debian-13",
+  "forwardPorts": [
+    8080
+  ],
   "portsAttributes": {
     "8080": {
-      "label": "Go application",
+      "label": "Blood application",
       "onAutoForward": "openBrowser"
     }
   },
-  "postCreateCommand": "cd backend && go mod download",
-  "postStartCommand": "rm -rf backend/frontend && cp -r frontend backend/ && cd backend && go run .",
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y clang && curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.26/tools/install/install.sh | sh -s -- --version 0.0.26",
+  "postStartCommand": "(cd backend && ~/.blood/bin/blood build -o ../service-atlas) && ./service-atlas",
   "remoteUser": "vscode"
 }

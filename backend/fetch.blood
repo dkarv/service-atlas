@@ -1,0 +1,69 @@
+/// Parallel HTTPS requests that follow redirects, and the trusted CA certificates.
+namespace atlas
+
+priv const MAX_REDIRECTS: u64 = 10
+
+/// Requests all `urls` at once and returns one response or error message per URL, in the same order.
+/// Redirects are followed here, in further rounds, since the client doesn't report the final URL of a batch.
+pub fn fetch_all(move urls: Vec<str>, timeout_ms: u64, max_bytes: u64) -> Vec<Result<http.ClientResponse, str>> needs { http.Client } {
+    let out: Vec<Result<http.ClientResponse, str>> = [Result.Err("stopped after $MAX_REDIRECTS redirects") for _ in urls]
+    let pending: Vec<u64> = [i for i in 0..urls.len()]
+    for _ in 0..=MAX_REDIRECTS {
+        if pending.is_empty() { break }
+        let timeout = http.ClientTimeout { total_ms: timeout_ms }
+        let requests = [http.ClientRequest.get(urls[i]).with_timeout(timeout).with_max_response_bytes(max_bytes) for i in pending]
+        let redirected: Vec<u64> = []
+        let answers = http.Client.execute_all(requests, 0)
+        for k in 0..answers.len() {
+            let i = pending[k]
+            let answer = to_response(answers[k].clone())
+            if redirect_target(answer) is .Some(url) {
+                urls[i] = url
+                redirected.push(i)
+            } else {
+                out[i] = answer
+            }
+        }
+        pending = redirected
+    }
+    out
+}
+
+/// Turns errors into text. A body over the limit is dropped, but the site still counts as reachable.
+priv fn to_response(move answer: Result<http.ClientResponse, http.ClientError>) -> Result<http.ClientResponse, str> {
+    match move answer {
+        .Ok(response) => .Ok(response),
+        .Err(.Response { method, url, status, headers, body, kind: .BodyTooLarge { .. } }) =>
+            .Ok(http.ClientResponse { status, headers, body, method, url }),
+        .Err(e) => .Err("$e"),
+    }
+}
+
+priv fn redirect_target(answer: Result<http.ClientResponse, str>) -> Option<str> {
+    let .Ok(response) = answer else { return .None }
+    match response.status {
+        301 | 302 | 303 | 307 | 308 => resolve(response.url, response.header("Location")?),
+        _ => .None,
+    }
+}
+
+/// Resolves a link against the URL of its page. Like in Go, a bare ?query is added without a slash after the host.
+pub fn resolve(base: str, link: str) -> Option<str> {
+    if link.starts_with("?") { return .Some("${base.split("?")[0]}$link") }
+    (try std.url.resolve(base, link)).ok().map({ move url => url.href() })
+}
+
+/// The CA certificates of the system, plus those in the file named by SSL_CERT_FILE.
+pub fn load_roots() -> std.bytes.Bytes needs { std.sys.TlsRoots, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let pem = std.bytes.Bytes.new()
+    if (try std.sys.TlsRoots.system_roots()) is .Ok(.Pem { bytes }) { pem.push_bytes(bytes) }
+    if std.sys.Env.var("SSL_CERT_FILE") is .Some(file) {
+        pem.push_byte('\n')
+        pem.push_bytes(std.sys.Fs.read(file)?)
+    }
+    pem
+}
+
+pub layer TlsRoots.Loaded(pem: std.bytes.Bytes): std.sys.TlsRoots {
+    fn system_roots() -> std.sys.RootSource fails { std.sys.IoError } { .Pem { bytes: pem.clone() } }
+}

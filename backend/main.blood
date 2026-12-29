@@ -1,0 +1,57 @@
+/// HTTP server: the static frontend and the JSON API.
+namespace atlas
+
+priv const STATIC: u32 = 0
+priv const API: u32 = 1
+
+/// Answers on the event loop. The API can take many seconds, so it runs on the worker pool instead.
+priv layer Exchange.Atlas: http.Exchange needs { std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/*path", STATIC)?
+        b.add_with_plan(.Get, "/api/subdomains", API, http.BodyPlan.Worker {})?
+    }
+
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if http.unmatched_response(req) is .Some(answer) { return .Reply(answer) }
+        let path = std.text.from_utf8_lossy(req.path())
+        .Reply(http.serve_file(std.path.OsPath.from_str("frontend"), path, req))
+    }
+}
+
+priv layer WorkerHandler.Atlas: http.WorkerHandler needs { http.Client, std.sys.Fs, std.sys.Clock } {
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let query = std.text.from_utf8_lossy(req.query())
+        let domain = std.text.lower(std.url.query_param(query, "domain") ?? "")
+        let refresh: Option<str> = try std.url.query_param(query, "refresh")
+        .Reply(http.Response.json(200, get_services(domain, refresh is .Some(_))))
+    }
+}
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict, http.WorkerLimitExceeded } {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup } {
+        let roots = load_roots()?
+        // Like Go: internal hosts may have private addresses, and redirects may lead to plain HTTP.
+        let client = http.ClientReactorConfig.default().with_allow_http(true).with_allow_private_ips(true)
+        // Room for the large cookies of single sign-on proxies.
+        let limits = http.Config { max_head: 65_536, max_headers: 100 }
+        let signals = std.sys.Signals.open([.Int, .Term])?
+        defer signals.close() ?? ()
+        let pool = http.WorkerPool.new(http.WorkerConfig { workers: 8, max_response_bytes: 16_777_216 })?
+        defer pool.release()
+        let (server, handle) = http.BoundServer.bind(http.ServerConfig { addr: http.ANY_ADDR, port: 8080, config: limits })?
+        defer handle.release()
+        provide { TlsRoots.Loaded(roots) } {
+            provide { http.Client.Reactor(client), http.SseHub.None } {
+                provide { WorkerHandler.Atlas } {
+                    scope {
+                        let workers = fork { pool.run() }
+                        defer { pool.close(); workers.join_ok() }
+                        provide { http.WorkerLane.FromPool(pool), Exchange.Atlas, http.Ticker.None, http.PipeLane.None } {
+                            server.run_on_signals(signals)?
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
